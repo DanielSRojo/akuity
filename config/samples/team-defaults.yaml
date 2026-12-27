@@ -1,0 +1,19 @@
+apiVersion: namespaceclass.akuity.io/v1alpha1
+kind: NamespaceClass
+metadata:
+  name: team-defaults
+spec:
+  resources:
+    - apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: workload
+      automountServiceAccountToken: false
+    - apiVersion: v1
+      kind: ResourceQuota
+      metadata:
+        name: object-limits
+      spec:
+        hard:
+          pods: "20"
+          services.loadbalancers: "0"

@@ -1,0 +1,5 @@
+resources:
+- public-network.yaml
+- internal-network.yaml
+- team-defaults.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples
