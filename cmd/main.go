@@ -69,7 +69,7 @@ func main() {
 	var excludedNamespaces string
 	var resyncPeriod time.Duration
 	flag.DurationVar(&resyncPeriod, "resync-period", 10*time.Minute,
-		"How often a managed namespace is reconciled again to restore its resources. 0 disables it.")
+		"How often a managed namespace is reconciled again to restore its resources. 0 disables the periodic requeue.")
 	flag.StringVar(&excludedNamespaces, "excluded-namespaces",
 		"kube-system,kube-public,kube-node-lease,akuity-system",
 		"Comma-separated namespaces the controller never manages.")
