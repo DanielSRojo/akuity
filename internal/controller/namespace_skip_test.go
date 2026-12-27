@@ -7,6 +7,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -26,6 +27,7 @@ func TestNamespaceIsSkipped(t *testing.T) {
 	reconciler := &NamespaceReconciler{
 		Client:             k8sClient,
 		ExcludedNamespaces: sets.New("kube-system"),
+		Recorder:           events.NewFakeRecorder(10),
 	}
 	reconcile := func(t *testing.T, name string) {
 		t.Helper()
@@ -93,7 +95,7 @@ func TestEntryWithFixedNamespaceIsSkipped(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	expectPolicyNames(t, k8sClient, "fixed-namespace", "allow-egress", "allow-ingress")
+	expectPolicyNames(t, k8sClient, "fixed-namespace", "allow-egress", nameAllowIngress)
 	expectNoPolicies(t, k8sClient, "default")
 }
 
@@ -107,7 +109,7 @@ func TestDuplicateEntriesAreSkipped(t *testing.T) {
 	expectNoPolicies(t, k8sClient, "duplicates")
 
 	var account corev1.ServiceAccount
-	if err := k8sClient.Get(t.Context(), client.ObjectKey{Namespace: "duplicates", Name: "from-class"}, &account); err != nil {
+	if err := k8sClient.Get(t.Context(), client.ObjectKey{Namespace: "duplicates", Name: nameFromClass}, &account); err != nil {
 		t.Errorf("get ServiceAccount: %v", err)
 	}
 }

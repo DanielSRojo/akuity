@@ -191,8 +191,15 @@ func main() {
 	if err := (&controller.NamespaceReconciler{
 		Client:             mgr.GetClient(),
 		ExcludedNamespaces: sets.New(strings.Split(excludedNamespaces, ",")...),
+		Recorder:           mgr.GetEventRecorder(controller.FieldManager),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "namespace")
+		os.Exit(1)
+	}
+	if err := (&controller.NamespaceClassReconciler{
+		Client: mgr.GetClient(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "namespaceclass")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

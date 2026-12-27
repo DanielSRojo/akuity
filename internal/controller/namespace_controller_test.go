@@ -31,6 +31,14 @@ const (
 	managedByLabel  = "namespaceclass.akuity.io/managed-by"
 	ownerClassLabel = "namespaceclass.akuity.io/class"
 
+	kindConfigMap     = "ConfigMap"
+	kindDeployment    = "Deployment"
+	kindNetworkPolicy = "NetworkPolicy"
+	nameFromClass     = "from-class"
+	nameAllowIngress  = "allow-ingress"
+
+	networkingAPIVersion = "networking.k8s.io/v1"
+
 	allowIngress = `{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"allow-ingress"},"spec":{"podSelector":{},"policyTypes":["Ingress"],"ingress":[{}]}}`
 	allowEgress  = `{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"allow-egress"},"spec":{"podSelector":{},"policyTypes":["Egress"],"egress":[{}]}}`
 	clusterRole  = `{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole","metadata":{"name":"from-class"}}`
@@ -49,7 +57,7 @@ func TestNamespaceGetsTheResourcesOfItsClass(t *testing.T) {
 			Labels: map[string]string{classLabel: class.Name},
 		}})
 
-		expectPolicies(t, k8sClient, "web-portal", "allow-ingress", "allow-egress")
+		expectPolicies(t, k8sClient, "web-portal", nameAllowIngress, "allow-egress")
 	})
 
 	t.Run("label added to an existing namespace", func(t *testing.T) {
@@ -62,7 +70,7 @@ func TestNamespaceGetsTheResourcesOfItsClass(t *testing.T) {
 			t.Fatalf("label namespace: %v", err)
 		}
 
-		expectPolicies(t, k8sClient, "billing", "allow-ingress", "allow-egress")
+		expectPolicies(t, k8sClient, "billing", nameAllowIngress, "allow-egress")
 	})
 }
 
@@ -77,10 +85,10 @@ func TestClusterScopedEntryIsNotCreated(t *testing.T) {
 		Labels: map[string]string{classLabel: class.Name},
 	}})
 
-	expectPolicies(t, k8sClient, "payments", "allow-ingress")
+	expectPolicies(t, k8sClient, "payments", nameAllowIngress)
 
 	var role rbacv1.ClusterRole
-	err := k8sClient.Get(t.Context(), client.ObjectKey{Name: "from-class"}, &role)
+	err := k8sClient.Get(t.Context(), client.ObjectKey{Name: nameFromClass}, &role)
 	if !apierrors.IsNotFound(err) {
 		t.Errorf("get ClusterRole: got error %v, want NotFound", err)
 	}
@@ -93,7 +101,7 @@ func TestChildrenCarryTheOwnershipLabels(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	policy := getPolicy(t, k8sClient, "owned", "allow-ingress")
+	policy := getPolicy(t, k8sClient, "owned", nameAllowIngress)
 	for label, want := range map[string]string{
 		managedByLabel:  fieldManager,
 		ownerClassLabel: "owned",
@@ -110,7 +118,7 @@ func TestChildrenCarryTheOwnershipLabels(t *testing.T) {
 
 func TestUnownedResourceWithTheSameNameIsNotOverwritten(t *testing.T) {
 	k8sClient, reconcile := startReconciler(t, "collision", allowIngress)
-	handMade := createDenyAllPolicy(t, k8sClient, "collision", "allow-ingress")
+	handMade := createDenyAllPolicy(t, k8sClient, "collision", nameAllowIngress)
 
 	if err := reconcile(); err == nil {
 		t.Error("reconcile: got no error, want a conflict")
@@ -127,7 +135,7 @@ func TestHandMadeResourceIsLeftAlone(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	getPolicy(t, k8sClient, "hand-made", "allow-ingress")
+	getPolicy(t, k8sClient, "hand-made", nameAllowIngress)
 	expectUntouched(t, k8sClient, handMade)
 }
 
@@ -220,8 +228,11 @@ func startController(t *testing.T) client.Client {
 	if err != nil {
 		t.Fatalf("create manager: %v", err)
 	}
-	if err := (&NamespaceReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	if err := (&NamespaceReconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder(fieldManager)}).SetupWithManager(mgr); err != nil {
 		t.Fatalf("set up reconciler: %v", err)
+	}
+	if err := (&NamespaceClassReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		t.Fatalf("set up class reconciler: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

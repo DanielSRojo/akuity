@@ -13,9 +13,14 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 const (
@@ -23,6 +28,7 @@ const (
 	ManagedByLabel  = "namespaceclass.akuity.io/managed-by"
 	OwnerClassLabel = "namespaceclass.akuity.io/class"
 	FieldManager    = "namespaceclass-controller"
+	classIndex      = "classLabel"
 )
 
 var errConflict = errors.New("resource exists and is not managed by this controller")
@@ -30,9 +36,11 @@ var errConflict = errors.New("resource exists and is not managed by this control
 type NamespaceReconciler struct {
 	client.Client
 	ExcludedNamespaces sets.Set[string]
+	Recorder           events.EventRecorder
 }
 
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=namespaceclass.akuity.io,resources=namespaceclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=namespaceclass.akuity.io,resources=namespaceclasses/status,verbs=get;update;patch
 
@@ -59,7 +67,7 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if className != "" {
 		if err := r.Get(ctx, types.NamespacedName{Name: className}, &class); err != nil {
 			if apierrors.IsNotFound(err) {
-				log.Info("class does not exist", "class", className)
+				r.Recorder.Eventf(&namespace, nil, corev1.EventTypeWarning, "ClassNotFound", "Reconcile", "class %q does not exist", className)
 				return ctrl.Result{}, nil
 			}
 			return ctrl.Result{}, err
@@ -188,8 +196,33 @@ func setOwnershipLabels(obj *unstructured.Unstructured, className string) {
 }
 
 func (r *NamespaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.Namespace{}, classIndex, classOfNamespace); err != nil {
+		return fmt.Errorf("index namespaces by class: %w", err)
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&corev1.Namespace{}).
+		Watches(&v1alpha1.NamespaceClass{}, handler.EnqueueRequestsFromMapFunc(r.namespacesOfClass),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("namespace").
 		Complete(r)
+}
+
+func classOfNamespace(obj client.Object) []string {
+	if name := obj.GetLabels()[ClassLabel]; name != "" {
+		return []string{name}
+	}
+	return nil
+}
+
+func (r *NamespaceReconciler) namespacesOfClass(ctx context.Context, class client.Object) []reconcile.Request {
+	var namespaces corev1.NamespaceList
+	if err := r.List(ctx, &namespaces, client.MatchingFields{classIndex: class.GetName()}); err != nil {
+		logf.FromContext(ctx).Error(err, "list namespaces of class", "class", class.GetName())
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(namespaces.Items))
+	for _, namespace := range namespaces.Items {
+		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&namespace)})
+	}
+	return requests
 }
