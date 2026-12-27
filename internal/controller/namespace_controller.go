@@ -200,7 +200,7 @@ func (r *NamespaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return fmt.Errorf("index namespaces by class: %w", err)
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&corev1.Namespace{}).
+		For(&corev1.Namespace{}, builder.WithPredicates(managedNamespacePredicate())).
 		Watches(&v1alpha1.NamespaceClass{}, handler.EnqueueRequestsFromMapFunc(r.namespacesOfClass),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("namespace").
@@ -225,4 +225,12 @@ func (r *NamespaceReconciler) namespacesOfClass(ctx context.Context, class clien
 		requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&namespace)})
 	}
 	return requests
+}
+
+func managedNamespacePredicate() predicate.Predicate {
+	return predicate.NewPredicateFuncs(func(obj client.Object) bool {
+		_, labeled := obj.GetLabels()[ClassLabel]
+		_, applied := obj.GetAnnotations()[InventoryAnnotation]
+		return labeled || applied
+	})
 }
