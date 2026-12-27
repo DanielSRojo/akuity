@@ -77,48 +77,72 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
-	if err := r.sync(ctx, &namespace, &class); err != nil {
+	pruneBlocked, err := r.sync(ctx, &namespace, &class)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if className == "" {
+	if className == "" && !pruneBlocked {
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: r.ResyncPeriod}, nil
 }
 
-func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namespace, class *v1alpha1.NamespaceClass) error {
+func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namespace, class *v1alpha1.NamespaceClass) (pruneBlocked bool, err error) {
 	desired, err := r.namespacedEntries(ctx, class, namespace.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	previous, err := ReadInventory(namespace)
 	if err != nil {
-		return err
-	}
-	current := InventoryOf(desired)
-
-	if err := r.patchNamespace(ctx, namespace, func() error {
-		return SetInventory(namespace, Union(previous, current))
-	}); err != nil {
-		return err
+		return false, err
 	}
 	var (
 		failed   []error
 		failures []Failure
 	)
-	for _, obj := range desired {
+	fail := func(action, kind, name string, err error) {
+		failed = append(failed, fmt.Errorf("%s %s %s: %w", action, kind, name, err))
+		failures = append(failures, Failure{kind, name, failureReason(err)})
+	}
+
+	recorded := sets.New[entryKey]()
+	for _, entry := range previous {
+		recorded.Insert(entry.key())
+	}
+	var admitted []*unstructured.Unstructured
+	for i, entry := range InventoryOf(desired) {
+		if !recorded.Has(entry.key()) {
+			if err := r.applyEntry(ctx, desired[i].DeepCopy(), class.Name, client.DryRunAll); err != nil {
+				fail("apply", entry.Kind, entry.Name, err)
+				continue
+			}
+		}
+		admitted = append(admitted, desired[i])
+	}
+	current := InventoryOf(admitted)
+
+	if err := r.patchNamespace(ctx, namespace, func() error {
+		return SetInventory(namespace, Union(previous, current))
+	}); err != nil {
+		return false, err
+	}
+	for _, obj := range admitted {
 		if err := r.applyEntry(ctx, obj, class.Name); err != nil {
-			failed = append(failed, fmt.Errorf("apply %s %s: %w", obj.GetKind(), obj.GetName(), err))
-			failures = append(failures, Failure{obj.GetKind(), obj.GetName(), failureReason(err)})
+			fail("apply", obj.GetKind(), obj.GetName(), err)
 		}
 	}
+
 	skipped := skippedKeys(class)
 	var kept []InventoryEntry
 	for _, entry := range Stale(previous, current) {
 		keep, err := r.pruneEntry(ctx, namespace.Name, entry, class.Name, skipped.Has(entry.key()))
-		if err != nil {
-			failed = append(failed, fmt.Errorf("delete %s %s: %w", entry.Kind, entry.Name, err))
-			failures = append(failures, Failure{entry.Kind, entry.Name, failureReason(err)})
+		switch {
+		case apierrors.IsForbidden(err):
+			r.Recorder.Eventf(namespace, nil, corev1.EventTypeWarning, "PruneForbidden", "Prune",
+				"cannot delete %s %s: %v", entry.Kind, entry.Name, err)
+			keep, pruneBlocked = true, true
+		case err != nil:
+			fail("delete", entry.Kind, entry.Name, err)
 			keep = true
 		}
 		if keep {
@@ -126,7 +150,7 @@ func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namesp
 		}
 	}
 
-	return errors.Join(append(failed, r.patchNamespace(ctx, namespace, func() error {
+	return pruneBlocked, errors.Join(append(failed, r.patchNamespace(ctx, namespace, func() error {
 		if err := SetFailures(namespace, failures); err != nil {
 			return err
 		}
@@ -187,13 +211,13 @@ func (r *NamespaceReconciler) pruneEntry(ctx context.Context, namespace string, 
 	return false, client.IgnoreNotFound(r.Delete(ctx, existing, client.PropagationPolicy(metav1.DeletePropagationBackground)))
 }
 
-func (r *NamespaceReconciler) applyEntry(ctx context.Context, obj *unstructured.Unstructured, className string) error {
+func (r *NamespaceReconciler) applyEntry(ctx context.Context, obj *unstructured.Unstructured, className string, opts ...client.ApplyOption) error {
 	if err := r.checkOwnership(ctx, obj); err != nil {
 		return err
 	}
 	setOwnershipLabels(obj, className)
 	return r.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj),
-		client.FieldOwner(FieldManager), client.ForceOwnership)
+		append(opts, client.FieldOwner(FieldManager), client.ForceOwnership)...)
 }
 
 func (r *NamespaceReconciler) checkOwnership(ctx context.Context, obj *unstructured.Unstructured) error {

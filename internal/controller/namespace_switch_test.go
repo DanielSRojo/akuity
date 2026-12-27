@@ -2,6 +2,7 @@ package controller
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -70,14 +71,27 @@ func TestDeleteSkipsMissingAndUnownedObjects(t *testing.T) {
 	expectInventory(t, k8sClient, "careful", nameAllowIngress)
 }
 
-func TestInventoryIsWrittenBeforeTheResourcesAreApplied(t *testing.T) {
-	k8sClient, reconcile := startReconciler(t, "write-ahead", rejected)
+func TestRejectedEntryIsNotRecorded(t *testing.T) {
+	k8sClient, reconcile := startReconciler(t, "never-created", allowIngress, rejected)
 
 	if err := reconcile(); err == nil {
 		t.Fatal("reconcile: got no error, want the API server to reject the policy")
 	}
 
-	expectInventory(t, k8sClient, "write-ahead", "rejected")
+	expectInventory(t, k8sClient, "never-created", nameAllowIngress)
+}
+
+func TestRecordedEntryStaysWhenItStopsBeingAccepted(t *testing.T) {
+	k8sClient, reconcile := startReconciler(t, "recorded", sharedOpen)
+	mustReconcile(t, reconcile)
+
+	setEntries(t, k8sClient, "recorded", strings.Replace(sharedOpen, `["Ingress"]`, `["Sideways"]`, 1))
+	if err := reconcile(); err == nil {
+		t.Fatal("reconcile: got no error, want the API server to reject the policy")
+	}
+
+	getPolicy(t, k8sClient, "recorded", "shared")
+	expectInventory(t, k8sClient, "recorded", "shared")
 }
 
 func TestRemovingTheLabelDeletesTheClassResources(t *testing.T) {

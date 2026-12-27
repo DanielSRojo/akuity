@@ -209,7 +209,7 @@ func startCluster(t *testing.T) (*rest.Config, client.Client) {
 		}
 	}
 
-	k8sClient, err := client.New(cfg, client.Options{Scheme: scheme})
+	k8sClient, err := client.NewWithWatch(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatalf("create client: %v", err)
 	}
