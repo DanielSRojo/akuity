@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/danielsrojo/akuity/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -38,6 +39,7 @@ type NamespaceReconciler struct {
 	client.Client
 	ExcludedNamespaces sets.Set[string]
 	Recorder           events.EventRecorder
+	ResyncPeriod       time.Duration
 }
 
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;update;patch
@@ -75,7 +77,13 @@ func (r *NamespaceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 	}
 
-	return ctrl.Result{}, r.sync(ctx, &namespace, &class)
+	if err := r.sync(ctx, &namespace, &class); err != nil {
+		return ctrl.Result{}, err
+	}
+	if className == "" {
+		return ctrl.Result{}, nil
+	}
+	return ctrl.Result{RequeueAfter: r.ResyncPeriod}, nil
 }
 
 func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namespace, class *v1alpha1.NamespaceClass) error {

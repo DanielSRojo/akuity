@@ -21,6 +21,7 @@ import (
 	"flag"
 	"os"
 	"strings"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -66,6 +67,9 @@ func main() {
 	var enableHTTP2 bool
 	var tlsOpts []func(*tls.Config)
 	var excludedNamespaces string
+	var resyncPeriod time.Duration
+	flag.DurationVar(&resyncPeriod, "resync-period", 10*time.Minute,
+		"How often a managed namespace is reconciled again to restore its resources. 0 disables it.")
 	flag.StringVar(&excludedNamespaces, "excluded-namespaces",
 		"kube-system,kube-public,kube-node-lease,akuity-system",
 		"Comma-separated namespaces the controller never manages.")
@@ -91,6 +95,7 @@ func main() {
 	opts := zap.Options{
 		Development: true,
 	}
+
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
@@ -192,6 +197,7 @@ func main() {
 		Client:             mgr.GetClient(),
 		ExcludedNamespaces: sets.New(strings.Split(excludedNamespaces, ",")...),
 		Recorder:           mgr.GetEventRecorder(controller.FieldManager),
+		ResyncPeriod:       resyncPeriod,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "namespace")
 		os.Exit(1)

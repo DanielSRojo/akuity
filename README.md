@@ -26,3 +26,5 @@ The controller treats any object labeled namespaceclass.akuity.io/managed-by: na
 The inventory records the API version of each resource. If a CRD stops serving that version, for example after a move from v1alpha1 to v1, the controller gets "no match" when it tries to prune the resource. It treats the resource as deleted and removes it from the inventory, but the object still exists and is never pruned. You have to delete it by hand.
 
 If you switch a namespace to a class that doesn't exist, Reconcile returns early and the old failures annotation stays. It clears after the next clean sync.
+
+A namespace with a failing entry is retried with a backoff that grows up to 1000 seconds, about 17 minutes. That replaces the resync period while the failure lasts, so a deleted or edited resource in the same namespace can take that long to be restored.

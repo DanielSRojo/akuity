@@ -216,7 +216,7 @@ func startCluster(t *testing.T) (*rest.Config, client.Client) {
 	return cfg, k8sClient
 }
 
-func startController(t *testing.T) client.Client {
+func startController(t *testing.T, options ...func(*NamespaceReconciler)) client.Client {
 	t.Helper()
 	cfg, k8sClient := startCluster(t)
 
@@ -228,7 +228,11 @@ func startController(t *testing.T) client.Client {
 	if err != nil {
 		t.Fatalf("create manager: %v", err)
 	}
-	if err := (&NamespaceReconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder(fieldManager)}).SetupWithManager(mgr); err != nil {
+	namespaces := &NamespaceReconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder(fieldManager)}
+	for _, option := range options {
+		option(namespaces)
+	}
+	if err := namespaces.SetupWithManager(mgr); err != nil {
 		t.Fatalf("set up reconciler: %v", err)
 	}
 	if err := (&NamespaceClassReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
