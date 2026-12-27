@@ -7,6 +7,7 @@ import (
 
 	"github.com/danielsrojo/akuity/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,12 +89,19 @@ func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namesp
 	}
 	current := InventoryOf(desired)
 
-	if err := r.writeInventory(ctx, namespace, Union(previous, current)); err != nil {
+	if err := r.patchNamespace(ctx, namespace, func() error {
+		return SetInventory(namespace, Union(previous, current))
+	}); err != nil {
 		return err
 	}
+	var (
+		failed   []error
+		failures []Failure
+	)
 	for _, obj := range desired {
 		if err := r.applyEntry(ctx, obj, class.Name); err != nil {
-			return fmt.Errorf("apply %s %s: %w", obj.GetKind(), obj.GetName(), err)
+			failed = append(failed, fmt.Errorf("apply %s %s: %w", obj.GetKind(), obj.GetName(), err))
+			failures = append(failures, Failure{obj.GetKind(), obj.GetName(), failureReason(err)})
 		}
 	}
 	skipped := skippedKeys(class)
@@ -101,20 +109,31 @@ func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namesp
 	for _, entry := range Stale(previous, current) {
 		keep, err := r.pruneEntry(ctx, namespace.Name, entry, class.Name, skipped.Has(entry.key()))
 		if err != nil {
-			return fmt.Errorf("delete %s %s: %w", entry.Kind, entry.Name, err)
+			failed = append(failed, fmt.Errorf("delete %s %s: %w", entry.Kind, entry.Name, err))
+			failures = append(failures, Failure{entry.Kind, entry.Name, failureReason(err)})
+			keep = true
 		}
 		if keep {
 			kept = append(kept, entry)
 		}
 	}
 
-	return r.writeInventory(ctx, namespace, append(current, kept...))
+	return errors.Join(append(failed, r.patchNamespace(ctx, namespace, func() error {
+		if err := SetFailures(namespace, failures); err != nil {
+			return err
+		}
+		return SetInventory(namespace, append(current, kept...))
+	}))...)
 }
 
 func (r *NamespaceReconciler) namespacedEntries(ctx context.Context, class *v1alpha1.NamespaceClass, namespace string) ([]*unstructured.Unstructured, error) {
 	var entries []*unstructured.Unstructured
 	for _, obj := range DesiredEntries(class, namespace) {
 		namespaced, err := r.IsObjectNamespaced(obj)
+		if meta.IsNoMatchError(err) {
+			logf.FromContext(ctx).Info("skipping unserved kind", "kind", obj.GetKind(), "name", obj.GetName())
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("scope of %s %s: %w", obj.GetKind(), obj.GetName(), err)
 		}
@@ -127,12 +146,12 @@ func (r *NamespaceReconciler) namespacedEntries(ctx context.Context, class *v1al
 	return entries, nil
 }
 
-func (r *NamespaceReconciler) writeInventory(ctx context.Context, namespace *corev1.Namespace, entries []InventoryEntry) error {
+func (r *NamespaceReconciler) patchNamespace(ctx context.Context, namespace *corev1.Namespace, change func() error) error {
 	before := namespace.DeepCopy()
-	if err := SetInventory(namespace, entries); err != nil {
+	if err := change(); err != nil {
 		return err
 	}
-	if namespace.Annotations[InventoryAnnotation] == before.Annotations[InventoryAnnotation] {
+	if equality.Semantic.DeepEqual(before.Annotations, namespace.Annotations) {
 		return nil
 	}
 	return r.Patch(ctx, namespace, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))

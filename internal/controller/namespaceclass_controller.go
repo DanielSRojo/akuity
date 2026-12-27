@@ -36,6 +36,7 @@ func (r *NamespaceClassReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	failures = append(failures, applyFailures(namespaces.Items)...)
 
 	before := class.DeepCopy()
 	class.Status.ObservedGeneration = class.Generation
