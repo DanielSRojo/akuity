@@ -18,6 +18,8 @@ const (
 	otherDeployment = `{"apiVersion":"example.com/v1","kind":"Deployment","metadata":{"name":"a"}}`
 	fixedNamespace  = `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"b","namespace":"other"}}`
 	missingKind     = `{"apiVersion":"v1","metadata":{"name":"a"}}`
+
+	configMapID = "v1 ConfigMap a"
 )
 
 func classWith(entries ...string) *v1alpha1.NamespaceClass {
@@ -29,7 +31,7 @@ func classWith(entries ...string) *v1alpha1.NamespaceClass {
 }
 
 func identities(objects []*unstructured.Unstructured) []string {
-	var ids []string
+	ids := make([]string, 0, len(objects))
 	for _, obj := range objects {
 		ids = append(ids, obj.GetAPIVersion()+" "+obj.GetKind()+" "+obj.GetName())
 	}
@@ -37,7 +39,7 @@ func identities(objects []*unstructured.Unstructured) []string {
 }
 
 func indexes(invalid []InvalidEntry) []int {
-	var result []int
+	result := make([]int, 0, len(invalid))
 	for _, entry := range invalid {
 		result = append(result, entry.Index)
 	}
@@ -58,17 +60,17 @@ func TestCheckEntries(t *testing.T) {
 		{
 			name:      "one entry",
 			entries:   []string{configMap},
-			wantValid: []string{"v1 ConfigMap a"},
+			wantValid: []string{configMapID},
 		},
 		{
 			name:      "many entries keep their order",
 			entries:   []string{serviceAccount, configMap, deployment},
-			wantValid: []string{"v1 ServiceAccount a", "v1 ConfigMap a", "apps/v1 Deployment a"},
+			wantValid: []string{"v1 ServiceAccount a", configMapID, "apps/v1 Deployment a"},
 		},
 		{
 			name:        "fixed namespace is rejected",
 			entries:     []string{fixedNamespace, configMap},
-			wantValid:   []string{"v1 ConfigMap a"},
+			wantValid:   []string{configMapID},
 			wantInvalid: []int{0},
 		},
 		{
@@ -90,7 +92,7 @@ func TestCheckEntries(t *testing.T) {
 		{
 			name:        "unparseable entry does not block the rest",
 			entries:     []string{missingKind, configMap},
-			wantValid:   []string{"v1 ConfigMap a"},
+			wantValid:   []string{configMapID},
 			wantInvalid: []int{0},
 		},
 	}
@@ -118,9 +120,9 @@ func TestInvalidEntryIdentifiesTheObject(t *testing.T) {
 	_, invalid := CheckEntries(classWith(deployment, deploymentBeta, fixedNamespace))
 
 	want := []InvalidEntry{
-		{Index: 0, Group: "apps", Kind: "Deployment", Name: "a"},
-		{Index: 1, Group: "apps", Kind: "Deployment", Name: "a"},
-		{Index: 2, Group: "", Kind: "ConfigMap", Name: "b"},
+		{Index: 0, Group: "apps", Kind: kindDeployment, Name: "a"},
+		{Index: 1, Group: "apps", Kind: kindDeployment, Name: "a"},
+		{Index: 2, Group: "", Kind: kindConfigMap, Name: "b"},
 	}
 	for i := range invalid {
 		invalid[i].Reason = ""
@@ -136,8 +138,8 @@ func TestInvalidEntryCollectsEveryReason(t *testing.T) {
 	_, invalid := CheckEntries(classWith(fixedNamespace, sameNameNoNamespace))
 
 	want := []InvalidEntry{
-		{Index: 0, Kind: "ConfigMap", Name: "b", Reason: "duplicate group, kind and name; metadata.namespace must not be set"},
-		{Index: 1, Kind: "ConfigMap", Name: "b", Reason: "duplicate group, kind and name"},
+		{Index: 0, Kind: kindConfigMap, Name: "b", Reason: "duplicate group, kind and name; metadata.namespace must not be set"},
+		{Index: 1, Kind: kindConfigMap, Name: "b", Reason: "duplicate group, kind and name"},
 	}
 	if !slices.Equal(invalid, want) {
 		t.Errorf("invalid = %+v, want %+v", invalid, want)
@@ -149,7 +151,7 @@ func TestDesiredEntries(t *testing.T) {
 
 	desired := DesiredEntries(class, "team-a")
 
-	if got, want := identities(desired), []string{"v1 ConfigMap a"}; !slices.Equal(got, want) {
+	if got, want := identities(desired), []string{configMapID}; !slices.Equal(got, want) {
 		t.Fatalf("desired = %v, want %v", got, want)
 	}
 	if got := desired[0].GetNamespace(); got != "team-a" {

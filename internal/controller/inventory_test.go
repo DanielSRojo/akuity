@@ -11,11 +11,11 @@ import (
 const inventoryAnnotation = "namespaceclass.akuity.io/inventory"
 
 var (
-	configMapItem       = InventoryEntry{APIVersion: "v1", Kind: "ConfigMap", Name: "a"}
+	configMapItem       = InventoryEntry{APIVersion: "v1", Kind: kindConfigMap, Name: "a"}
 	serviceAccountItem  = InventoryEntry{APIVersion: "v1", Kind: "ServiceAccount", Name: "a"}
-	deploymentItem      = InventoryEntry{APIVersion: "apps/v1", Kind: "Deployment", Name: "a"}
-	deploymentBetaItem  = InventoryEntry{APIVersion: "apps/v1beta1", Kind: "Deployment", Name: "a"}
-	otherDeploymentItem = InventoryEntry{APIVersion: "example.com/v1", Kind: "Deployment", Name: "a"}
+	deploymentItem      = InventoryEntry{APIVersion: "apps/v1", Kind: kindDeployment, Name: "a"}
+	deploymentBetaItem  = InventoryEntry{APIVersion: "apps/v1beta1", Kind: kindDeployment, Name: "a"}
+	otherDeploymentItem = InventoryEntry{APIVersion: "example.com/v1", Kind: kindDeployment, Name: "a"}
 )
 
 func items(entries ...InventoryEntry) []InventoryEntry {

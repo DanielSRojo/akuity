@@ -29,7 +29,7 @@ func TestSwitchingClassReplacesTheResources(t *testing.T) {
 	mustReconcile(t, reconcile)
 
 	getPolicy(t, k8sClient, "switching", "deny-egress")
-	expectNoPolicy(t, k8sClient, "switching", "allow-ingress")
+	expectNoPolicy(t, k8sClient, "switching", nameAllowIngress)
 	expectNoPolicy(t, k8sClient, "switching", "allow-egress")
 	expectUntouched(t, k8sClient, handMade)
 	expectInventory(t, k8sClient, "switching", "deny-egress")
@@ -59,15 +59,15 @@ func TestDeleteSkipsMissingAndUnownedObjects(t *testing.T) {
 	k8sClient, reconcile := startReconciler(t, "careful", allowIngress)
 	handMade := createDenyAllPolicy(t, k8sClient, "careful", "listed-but-not-ours")
 	setInventory(t, k8sClient, "careful",
-		InventoryEntry{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "listed-but-not-ours"},
-		InventoryEntry{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "never-created"},
+		InventoryEntry{APIVersion: networkingAPIVersion, Kind: kindNetworkPolicy, Name: "listed-but-not-ours"},
+		InventoryEntry{APIVersion: networkingAPIVersion, Kind: kindNetworkPolicy, Name: "never-created"},
 		InventoryEntry{APIVersion: "gone.example.com/v1", Kind: "Widget", Name: "kind-was-removed"},
 	)
 
 	mustReconcile(t, reconcile)
 
 	expectUntouched(t, k8sClient, handMade)
-	expectInventory(t, k8sClient, "careful", "allow-ingress")
+	expectInventory(t, k8sClient, "careful", nameAllowIngress)
 }
 
 func TestInventoryIsWrittenBeforeTheResourcesAreApplied(t *testing.T) {
@@ -88,7 +88,7 @@ func TestRemovingTheLabelDeletesTheClassResources(t *testing.T) {
 	removeClassLabel(t, k8sClient, "unlabeling")
 	mustReconcile(t, reconcile)
 
-	expectNoPolicy(t, k8sClient, "unlabeling", "allow-ingress")
+	expectNoPolicy(t, k8sClient, "unlabeling", nameAllowIngress)
 	expectNoPolicy(t, k8sClient, "unlabeling", "allow-egress")
 	expectUntouched(t, k8sClient, handMade)
 	if value, found := getNamespace(t, k8sClient, "unlabeling").Annotations[InventoryAnnotation]; found {
@@ -111,8 +111,8 @@ func TestInterruptedSwitchIsFinishedByOneReconcile(t *testing.T) {
 	}
 	create(t, k8sClient, alreadyApplied)
 	setInventory(t, k8sClient, "interrupted",
-		InventoryEntry{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "allow-ingress"},
-		InventoryEntry{APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy", Name: "deny-egress"},
+		InventoryEntry{APIVersion: networkingAPIVersion, Kind: kindNetworkPolicy, Name: nameAllowIngress},
+		InventoryEntry{APIVersion: networkingAPIVersion, Kind: kindNetworkPolicy, Name: "deny-egress"},
 	)
 
 	mustReconcile(t, reconcile)
@@ -124,13 +124,13 @@ func TestInterruptedSwitchIsFinishedByOneReconcile(t *testing.T) {
 func TestEntryThatBecomesInvalidKeepsItsResource(t *testing.T) {
 	k8sClient, reconcile := startReconciler(t, "broken-edit", allowIngress, allowEgress)
 	mustReconcile(t, reconcile)
-	applied := getPolicy(t, k8sClient, "broken-edit", "allow-ingress")
+	applied := getPolicy(t, k8sClient, "broken-edit", nameAllowIngress)
 
 	setEntries(t, k8sClient, "broken-edit", allowIngress, allowEgress, allowIngress)
 	mustReconcile(t, reconcile)
 
 	expectUntouched(t, k8sClient, applied)
-	expectInventory(t, k8sClient, "broken-edit", "allow-egress", "allow-ingress")
+	expectInventory(t, k8sClient, "broken-edit", "allow-egress", nameAllowIngress)
 }
 
 func TestSwitchDeletesTheOldResourceOfAnInvalidEntry(t *testing.T) {
@@ -221,7 +221,7 @@ func expectInventory(t *testing.T, k8sClient client.Client, namespace string, na
 	if err != nil {
 		t.Fatalf("read inventory: %v", err)
 	}
-	var got []string
+	got := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		got = append(got, entry.Name)
 	}
