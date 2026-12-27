@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/danielsrojo/akuity/api/v1alpha1"
@@ -31,6 +32,7 @@ const (
 	OwnerClassLabel = "namespaceclass.akuity.io/class"
 	FieldManager    = "namespaceclass-controller"
 	classIndex      = "classLabel"
+	maxEventNote    = 1024
 )
 
 var errConflict = errors.New("resource exists and is not managed by this controller")
@@ -133,14 +135,17 @@ func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namesp
 	}
 
 	skipped := skippedKeys(class)
-	var kept []InventoryEntry
+	var (
+		kept    []InventoryEntry
+		blocked []string
+	)
 	for _, entry := range Stale(previous, current) {
 		keep, err := r.pruneEntry(ctx, namespace.Name, entry, class.Name, skipped.Has(entry.key()))
 		switch {
 		case apierrors.IsForbidden(err):
-			r.Recorder.Eventf(namespace, nil, corev1.EventTypeWarning, "PruneForbidden", "Prune",
-				"cannot delete %s %s: %v", entry.Kind, entry.Name, err)
-			keep, pruneBlocked = true, true
+			logf.FromContext(ctx).Info("prune forbidden", "kind", entry.Kind, "name", entry.Name, "error", err.Error())
+			blocked = append(blocked, entry.Kind+" "+entry.Name)
+			keep = true
 		case err != nil:
 			fail("delete", entry.Kind, entry.Name, err)
 			keep = true
@@ -148,6 +153,11 @@ func (r *NamespaceReconciler) sync(ctx context.Context, namespace *corev1.Namesp
 		if keep {
 			kept = append(kept, entry)
 		}
+	}
+	if len(blocked) > 0 {
+		pruneBlocked = true
+		r.Recorder.Eventf(namespace, nil, corev1.EventTypeWarning, "PruneForbidden", "Prune",
+			"%s", pruneForbiddenNote(blocked))
 	}
 
 	return pruneBlocked, errors.Join(append(failed, r.patchNamespace(ctx, namespace, func() error {
@@ -284,4 +294,13 @@ func managedNamespacePredicate() predicate.Predicate {
 		_, applied := obj.GetAnnotations()[InventoryAnnotation]
 		return labeled || applied
 	})
+}
+
+func pruneForbiddenNote(blocked []string) string {
+	const prefix = "not allowed to prune "
+	note := prefix + strings.Join(blocked, ", ")
+	for shown := len(blocked) - 1; len(note) > maxEventNote; shown-- {
+		note = fmt.Sprintf("%s%s and %d more", prefix, strings.Join(blocked[:shown], ", "), len(blocked)-shown)
+	}
+	return note
 }

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -59,9 +60,9 @@ func TestForbiddenPruneKeepsTheEntryWithoutFailingTheNamespace(t *testing.T) {
 		t.Fatalf("reconcile after switch: %v", err)
 	}
 
-	getPolicy(t, k8sClient, "revoked", "deny-egress")
+	getPolicy(t, k8sClient, "revoked", nameDenyEgress)
 	getPolicy(t, k8sClient, "revoked", nameAllowIngress)
-	expectInventory(t, k8sClient, "revoked", "deny-egress", nameAllowIngress)
+	expectInventory(t, k8sClient, "revoked", nameDenyEgress, nameAllowIngress)
 	if got, found := getNamespace(t, k8sClient, "revoked").Annotations[FailuresAnnotation]; found {
 		t.Errorf("failures annotation = %q, want none", got)
 	}
@@ -82,6 +83,83 @@ func TestForbiddenPruneKeepsTheEntryWithoutFailingTheNamespace(t *testing.T) {
 	expectInventory(t, k8sClient, "revoked", nameAllowIngress)
 	if result.RequeueAfter != time.Hour {
 		t.Errorf("RequeueAfter = %s, want a retry while an entry is left to prune", result.RequeueAfter)
+	}
+}
+
+func TestForbiddenPrunesAreReportedInOneEvent(t *testing.T) {
+	k8sClient, reconcile := startReconciler(t, "revoked-many", allowIngress, allowEgress)
+	mustReconcile(t, reconcile)
+	recorder := events.NewFakeRecorder(10)
+	reconciler := &NamespaceReconciler{
+		Client: intercepted(t, k8sClient, interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if _, child := obj.(*unstructured.Unstructured); child && key.Name != nameDenyEgress {
+					return apierrors.NewForbidden(networkingv1.Resource("networkpolicies"), key.Name, errors.New("grant revoked"))
+				}
+				return c.Get(ctx, key, obj, opts...)
+			},
+		}),
+		Recorder: recorder,
+	}
+
+	switchClass(t, k8sClient, "revoked-many", "egress-only-many", denyEgress)
+	if _, err := reconcileNamespace(t, reconciler, "revoked-many"); err != nil {
+		t.Fatalf("reconcile after switch: %v", err)
+	}
+
+	if got := len(recorder.Events); got != 1 {
+		t.Fatalf("recorded %d events, want one that lists every blocked entry", got)
+	}
+	event := <-recorder.Events
+	for _, want := range []string{"PruneForbidden", "not allowed to prune", nameAllowIngress, nameAllowEgress} {
+		if !strings.Contains(event, want) {
+			t.Errorf("event = %q, want it to contain %q", event, want)
+		}
+	}
+}
+
+func TestForbiddenPruneEventIsTruncatedWithACount(t *testing.T) {
+	names := make([]string, 8)
+	entries := make([]string, len(names))
+	for i := range names {
+		names[i] = fmt.Sprintf("policy-%d-%s", i, strings.Repeat("x", 200))
+		entries[i] = strings.Replace(allowIngress, nameAllowIngress, names[i], 1)
+	}
+	k8sClient, reconcile := startReconciler(t, "revoked-long", entries...)
+	mustReconcile(t, reconcile)
+	recorder := events.NewFakeRecorder(10)
+	reconciler := &NamespaceReconciler{
+		Client: intercepted(t, k8sClient, interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if _, child := obj.(*unstructured.Unstructured); child && key.Name != nameDenyEgress {
+					return apierrors.NewForbidden(networkingv1.Resource("networkpolicies"), key.Name, errors.New("grant revoked"))
+				}
+				return c.Get(ctx, key, obj, opts...)
+			},
+		}),
+		Recorder: recorder,
+	}
+
+	switchClass(t, k8sClient, "revoked-long", "egress-only-long", denyEgress)
+	if _, err := reconcileNamespace(t, reconciler, "revoked-long"); err != nil {
+		t.Fatalf("reconcile after switch: %v", err)
+	}
+
+	if got := len(recorder.Events); got != 1 {
+		t.Fatalf("recorded %d events, want 1", got)
+	}
+	note := strings.TrimPrefix(<-recorder.Events, "Warning PruneForbidden ")
+	if len(note) > 1024 {
+		t.Errorf("note is %d bytes, want at most 1024", len(note))
+	}
+	listed := 0
+	for _, name := range names {
+		if strings.Contains(note, name) {
+			listed++
+		}
+	}
+	if want := fmt.Sprintf("and %d more", len(names)-listed); listed == 0 || !strings.Contains(note, want) {
+		t.Errorf("note lists %d of %d entries, want it to contain %q: %q", listed, len(names), want, note)
 	}
 }
 

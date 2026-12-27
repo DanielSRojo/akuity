@@ -95,7 +95,7 @@ func TestEntryWithFixedNamespaceIsSkipped(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	expectPolicyNames(t, k8sClient, "fixed-namespace", "allow-egress", nameAllowIngress)
+	expectPolicyNames(t, k8sClient, "fixed-namespace", nameAllowEgress, nameAllowIngress)
 	expectNoPolicies(t, k8sClient, "default")
 }
 

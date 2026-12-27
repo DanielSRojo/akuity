@@ -48,7 +48,7 @@ func TestClassEditsReachEveryNamespaceOfTheClass(t *testing.T) {
 		setEntries(t, k8sClient, "edited", allowIngress, allowEgress)
 
 		for _, namespace := range namespaces {
-			expectPolicies(t, k8sClient, namespace, nameAllowIngress, "allow-egress")
+			expectPolicies(t, k8sClient, namespace, nameAllowIngress, nameAllowEgress)
 		}
 	})
 
@@ -68,7 +68,7 @@ func TestClassEditsReachEveryNamespaceOfTheClass(t *testing.T) {
 
 		for _, namespace := range namespaces {
 			eventually(t, namespace+"/allow-egress is deleted", func() bool {
-				key := client.ObjectKey{Namespace: namespace, Name: "allow-egress"}
+				key := client.ObjectKey{Namespace: namespace, Name: nameAllowEgress}
 				return apierrors.IsNotFound(k8sClient.Get(t.Context(), key, &networkingv1.NetworkPolicy{}))
 			})
 			getPolicy(t, k8sClient, namespace, nameAllowIngress)

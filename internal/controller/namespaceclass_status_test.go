@@ -53,7 +53,7 @@ func TestClassStatusNamesTheFailingEntries(t *testing.T) {
 		entries []string
 		failing string
 	}{
-		"fixed-namespace": {[]string{allowIngress, egressInFixedNamespace}, "allow-egress"},
+		"fixed-namespace": {[]string{allowIngress, egressInFixedNamespace}, nameAllowEgress},
 		"duplicate":       {[]string{allowIngress, allowIngress}, nameAllowIngress},
 		"cluster-scoped":  {[]string{clusterRole, allowIngress}, nameFromClass},
 		"unknown-kind":    {[]string{unknownKind, allowIngress}, "no-such-kind"},

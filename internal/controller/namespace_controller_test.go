@@ -36,6 +36,7 @@ const (
 	kindNetworkPolicy = "NetworkPolicy"
 	nameFromClass     = "from-class"
 	nameAllowIngress  = "allow-ingress"
+	nameDenyEgress    = "deny-egress"
 
 	networkingAPIVersion = "networking.k8s.io/v1"
 
@@ -57,7 +58,7 @@ func TestNamespaceGetsTheResourcesOfItsClass(t *testing.T) {
 			Labels: map[string]string{classLabel: class.Name},
 		}})
 
-		expectPolicies(t, k8sClient, "web-portal", nameAllowIngress, "allow-egress")
+		expectPolicies(t, k8sClient, "web-portal", nameAllowIngress, nameAllowEgress)
 	})
 
 	t.Run("label added to an existing namespace", func(t *testing.T) {
@@ -70,7 +71,7 @@ func TestNamespaceGetsTheResourcesOfItsClass(t *testing.T) {
 			t.Fatalf("label namespace: %v", err)
 		}
 
-		expectPolicies(t, k8sClient, "billing", nameAllowIngress, "allow-egress")
+		expectPolicies(t, k8sClient, "billing", nameAllowIngress, nameAllowEgress)
 	})
 }
 
