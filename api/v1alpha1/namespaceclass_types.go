@@ -7,6 +7,11 @@ import (
 
 // NamespaceClassSpec defines the desired state of NamespaceClass
 type NamespaceClassSpec struct {
+	// Resources are the objects created in every namespace of this class.
+	// Each entry is a complete manifest of a namespaced kind that the controller
+	// has RBAC permission to manage. It needs apiVersion, kind and metadata.name,
+	// and must not set metadata.namespace. The controller skips cluster-scoped
+	// kinds, and all entries that share the same group, kind and name.
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:items:XEmbeddedResource
 	// +kubebuilder:validation:MaxItems=35
