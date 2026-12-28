@@ -1,5 +1,30 @@
 # NamespaceClass
 
+## Run on kind
+
+You need Docker, `kind`, `kubectl`, `make` and Go (the version in `go.mod`). Run these from the project root.
+
+```sh
+kind create cluster --name namespaceclass
+kubectl config use-context kind-namespaceclass
+
+docker build -t controller:dev .
+kind load docker-image controller:dev --name namespaceclass
+make deploy IMG=controller:dev
+kubectl -n akuity-system rollout status deployment/akuity-controller-manager
+
+kubectl apply -k config/samples
+kubectl create namespace web-portal
+kubectl label namespace web-portal namespaceclass.akuity.io/name=public-network
+kubectl -n web-portal get networkpolicy
+```
+
+`make deploy` writes the image name into `config/manager/kustomization.yaml`, so restore that file before you commit.
+
+The last command shows `allow-public-ingress`. It can take a few seconds to appear while the controller becomes leader.
+
+`hack/demo.sh` walks through create, switch, class update, delete and one planned failure, and pauses before each step. Run it on a cluster where no namespace has a class label yet, so delete `web-portal` first. It builds and deploys the controller itself.
+
 ## How this project was scaffolded
 
 This project was created with kubebuilder 4.16.0, which is pinned in `mise.toml`. It uses controller-runtime v0.25.0. These two commands were run from the project root:
