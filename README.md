@@ -2,9 +2,9 @@
 
 `NamespaceClass` is a cluster-scoped custom resource that lists the resources a namespace of that class should have. A controller creates them in every namespace labeled `namespaceclass.akuity.io/name=<class>`, and keeps them in line when the namespace switches class, the label is removed or the class changes.
 
-## Design summary
+![What the controller does](docs/assets/spec.png)
 
-![Controller overview](docs/assets/overview.png)
+## Design summary
 
 - A class holds complete manifests in `spec.resources`, so any namespaced kind works. The cost is that the API server does not validate the contents of each entry.
 - Resources are applied with server-side apply under one field manager. The fields a class sets are restored if edited, and other fields are left alone.
