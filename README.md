@@ -17,7 +17,7 @@
 
 ## Run on kind
 
-`kind`, `kubectl`, `make` and Go (the version in `go.mod`) are required. Run these from the project root.
+Docker, `kind`, `kubectl`, `make` and Go (the version in `go.mod`) are required. Run these from the project root.
 
 ```sh
 kind create cluster --name namespaceclass
