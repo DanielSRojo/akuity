@@ -40,6 +40,22 @@ The last command shows `allow-public-ingress`. It can take a few seconds to appe
 
 `hack/demo.sh` walks through create, switch, class update, delete and one planned failure, and pauses before each step. Run it on a cluster where no namespace has a class label yet, so delete `web-portal` first. It builds and deploys the controller itself.
 
+## Tests
+
+```sh
+make test
+```
+
+This runs the unit tests and the envtest tests. It needs no cluster. The first run downloads the tools and the envtest binaries.
+
+```sh
+hack/e2e.sh
+```
+
+This is the end-to-end script. It checks create, switch and class update on a real cluster. It needs the `namespaceclass` kind cluster from [Run on kind](#run-on-kind) and stops if the current context is not `kind-namespaceclass`. It builds and deploys the controller itself, and removes its test namespaces and classes when it ends. The controller stays deployed.
+
+[The design doc](docs/01-design.md) describes the decisions behind the controller and the alternatives that were rejected.
+
 ## How this project was scaffolded
 
 This project was created with kubebuilder 4.16.0, which is pinned in `mise.toml`. It uses controller-runtime v0.25.0. These two commands were run from the project root:
