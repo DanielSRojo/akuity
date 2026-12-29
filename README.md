@@ -1,5 +1,18 @@
 # NamespaceClass
 
+`NamespaceClass` (short name `nsc`, as in `kubectl get nsc`) is a cluster-scoped custom resource that lists the resources a namespace of that class should have. A controller creates them in every namespace labeled `namespaceclass.akuity.io/name=<class>`, and keeps them in line when the namespace switches class, the label is removed or the class changes.
+
+## Design summary
+
+- A class holds complete manifests in `spec.resources`, so any namespaced kind works. The cost is that the API server does not validate the contents of each entry.
+- Resources are applied with server-side apply under one field manager. The fields a class sets are restored if edited, and other fields are left alone.
+- The namespace annotation `namespaceclass.akuity.io/inventory` records what was applied. It is written before anything is created, so a restart cannot lose track of a resource.
+- The controller only deletes or overwrites objects that carry its `managed-by` label.
+- Deleting a class leaves its resources in place, so an accidental deletion does not remove network policies.
+- A class reports a `Ready` condition and the number of namespaces that use it.
+- The controller can only manage kinds it has been granted. The project grants `NetworkPolicy`, `ServiceAccount` and `ResourceQuota`. To add a kind, create a `ClusterRole` labeled `namespaceclass.akuity.io/aggregate-to-controller: "true"`.
+- `kube-system`, `kube-public`, `kube-node-lease` and the controller's own namespace are skipped.
+
 ## Run on kind
 
 You need Docker, `kind`, `kubectl`, `make` and Go (the version in `go.mod`). Run these from the project root.
@@ -45,6 +58,16 @@ What each flag does:
 Kubebuilder records these choices in the `PROJECT` file.
 
 ## Known Limitations
+
+Anyone who can edit a class can make the controller create any kind it has been granted, in any namespace that uses the class, even without rights on that kind themselves. Trust class editors as much as the controller.
+
+The contents of each entry are checked only when the controller applies it, so a typo in a `NetworkPolicy` shows up in the class status and not when the class is created.
+
+The kind of a resource is not watched. A resource that is deleted or edited by hand is restored on the next resync, 10 minutes by default (`--resync-period`), or sooner if the namespace or its class changes.
+
+Deleting a class leaves its resources in place, and they are no longer restored if edited or deleted.
+
+Editing the inventory annotation by hand can leave resources behind that the controller never deletes. Removing the `managed-by` label from a resource makes the controller report a conflict and stop updating it.
 
 The controller treats any object labeled namespaceclass.akuity.io/managed-by: namespaceclass-controller as its own. If you add that label to an object you created, and a class has an entry with the same kind and name, the controller overwrites the fields the class sets.
 
